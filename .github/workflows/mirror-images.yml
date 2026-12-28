@@ -1,75 +1,60 @@
 name: Mirror Upstream OCI Artifacts to GHCR
 
 on:
-    workflow_dispatch:
-        inputs:
-            source_image:
-                description: "Optional single source OCI image (leave blank to sync all scheduled artifacts)"
-                required: false
-                type: string
-            target_name:
-                description: "Target path under ghcr.io/<owner>/ (e.g. mirror/nelm-controller:v1.1.1)"
-                required: false
-                type: string
-    schedule:
-        - cron: "0 13 * * 6"
+  workflow_dispatch:
+    inputs:
+      source_image:
+        description: "Optional single source OCI image (leave blank to sync all scheduled artifacts)"
+        required: false
+        type: string
+      target_name:
+        description: "Target path under ghcr.io/<owner>/ (e.g. mirror/nelm-controller:v1.1.1)"
+        required: false
+        type: string
+  schedule:
+    - cron: "0 13 * * 6"
 
 permissions:
-    contents: read
-    packages: write
+  contents: read
+  packages: write
 
 jobs:
-    mirror-all:
-        if: github.event_name != 'workflow_dispatch' || inputs.source_image == ''
-        runs-on: ubuntu-latest
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - src: public.ecr.aws/aquasecurity/trivy-db:2
-                      dst: mirror/trivy-db:2
-                    - src: public.ecr.aws/aquasecurity/trivy-java-db:1
-                      dst: mirror/trivy-java-db:1
-                    - src: registry.werf.io/nelm-operator/nelm-controller:v1.1.1
-                      dst: mirror/nelm-controller:v1.1.1
-        steps:
-            - name: Setup crane
-              uses: imjasonh/setup-crane@v0.4
-            - name: Login to GHCR
-              run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
-            - name: Copy OCI artifact to GHCR
-              run: |
-                  OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-                  crane copy "${{ matrix.src }}" "ghcr.io/${OWNER}/${{ matrix.dst }}"
+  mirror-all:
+    if: github.event_name != 'workflow_dispatch' || inputs.source_image == ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - src: public.ecr.aws/aquasecurity/trivy-db:2
+            dst: mirror/trivy-db:2
+          - src: public.ecr.aws/aquasecurity/trivy-java-db:1
+            dst: mirror/trivy-java-db:1
+          - src: registry.werf.io/nelm-operator/nelm-controller:v1.1.1
+            dst: mirror/nelm-controller:v1.1.1
+    steps:
+      - name: Setup crane
+        uses: imjasonh/setup-crane@v0.4
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Copy OCI artifact to GHCR
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          crane copy "${{ matrix.src }}" "ghcr.io/${OWNER}/${{ matrix.dst }}"
 
-    mirror-single:
-        if: github.event_name == 'workflow_dispatch' && inputs.source_image != ''
-        runs-on: ubuntu-latest
-        steps:
-            - name: Setup crane
-              uses: imjasonh/setup-crane@v0.4
-            - name: Login to GHCR
-              run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
-            - name: Copy requested OCI artifact to GHCR
-              run: |
-                  OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-                  crane copy "${{ inputs.source_image }}" "ghcr.io/${OWNER}/${{ inputs.target_name }}"
+  mirror-single:
+    if: github.event_name == 'workflow_dispatch' && inputs.source_image != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup crane
+        uses: imjasonh/setup-crane@v0.4
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Copy requested OCI artifact to GHCR
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          crane copy "${{ inputs.source_image }}" "ghcr.io/${OWNER}/${{ inputs.target_name }}"
 
-    cleanup-old-digests:
-        needs: [mirror-all]
-        if: always() && needs.mirror-all.result == 'success'
-        runs-on: ubuntu-latest
-        strategy:
-            matrix:
-                pkg: [mirror/trivy-db, mirror/trivy-java-db]
-        steps:
-            - name: Prune untagged DB digests (keep latest 2)
-              uses: actions/delete-package-versions@v5
-              with:
-                  package-name: ${{ matrix.pkg }}
-                  package-type: container
-                  min-versions-to-keep: 2
-                  delete-only-untagged-versions: true
   mirror-cli-tools:
     if: github.event_name != 'workflow_dispatch' || inputs.source_image == ''
     runs-on: ubuntu-latest
@@ -82,9 +67,26 @@ jobs:
         run: |
           mkdir -p bundle/amd64 bundle/arm64
           NL_VER="2.5.1"
-          curl -fsSL "https://nelm.sh{NL_VER}/linux-amd64/bin/nelm" -o bundle/amd64/nelm
-          curl -fsSL "https://nelm.sh{NL_VER}/linux-arm64/bin/nelm" -o bundle/arm64/nelm
+          TUF_BASE="https://nelm.sh"
+          curl -fsSL "${TUF_BASE}/${NL_VER}/linux-amd64/bin/nelm" -o bundle/amd64/nelm
+          curl -fsSL "${TUF_BASE}/${NL_VER}/linux-arm64/bin/nelm" -o bundle/arm64/nelm
           chmod +x bundle/amd64/nelm bundle/arm64/nelm
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           cd bundle
           oras push "ghcr.io/${OWNER}/mirror/nelm-cli:v${NL_VER}" amd64/nelm arm64/nelm
+
+  cleanup-old-digests:
+    needs: [mirror-all]
+    if: always() && needs.mirror-all.result == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pkg: [mirror/trivy-db, mirror/trivy-java-db]
+    steps:
+      - name: Prune untagged DB digests (keep latest 2)
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ matrix.pkg }}
+          package-type: container
+          min-versions-to-keep: 2
+          delete-only-untagged-versions: true
