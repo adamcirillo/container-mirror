@@ -67,9 +67,9 @@ jobs:
         run: |
           mkdir -p bundle/amd64 bundle/arm64
           NL_VER="2.5.1"
-          TUF_BASE="https://nelm.sh"
-          curl -fsSL "${TUF_BASE}/${NL_VER}/linux-amd64/bin/nelm" -o bundle/amd64/nelm
-          curl -fsSL "${TUF_BASE}/${NL_VER}/linux-arm64/bin/nelm" -o bundle/arm64/nelm
+          TUF_HOST="tuf.nelm.sh"
+          curl -fsSL "https://${TUF_HOST}/targets/releases/${NL_VER}/linux-amd64/bin/nelm" -o bundle/amd64/nelm
+          curl -fsSL "https://${TUF_HOST}/targets/releases/${NL_VER}/linux-arm64/bin/nelm" -o bundle/arm64/nelm
           chmod +x bundle/amd64/nelm bundle/arm64/nelm
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           cd bundle
